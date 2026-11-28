@@ -1,12 +1,58 @@
 import research.Erdos556.StabilityTransfer
-import research.Erdos556.ConnectedCuts
+import research.Erdos556.StrongEndpoints
+import research.Erdos556.TwoColour
 import proofs.«Erdos556.erdos_556.variants.benevides_skokan_large_even.R2.H1.R1.H1»
 
 open Finset SimpleGraph Filter
-open Erdos556.ConnectedCuts Erdos556.StabilityTransfer
+open Erdos556.ConnectedCuts Erdos556.StabilityTransfer Erdos556.StrongEndpoints
 open OMA.R_Erdos556_erdos_556_variants_benevides_skokan_large_even_R2_H1_R1
 
 namespace Erdos556.ReducedCases
+
+/-- The independent unmatched set is nearly spanned by another colour. -/
+def OtherColourSplit {V : Type*} [Fintype V] [DecidableEq V] (R : Fin 3 → SimpleGraph V)
+    (i : Fin 3) (r : V) (k b : ℕ) : Prop := by
+  classical
+  exact ∃ S T W : Finset V, IsSplit (R i) (component (R i) r) k S T W ∧
+    (W.Nonempty → ∃ j ≠ i, ∃ u ∈ W, W.card ≤ (W ∩ component (R j) u).card + 3*b)
+
+theorem other_colour_split {V : Type*} [Fintype V] [DecidableEq V]
+    (R : Fin 3 → SimpleGraph V) [∀ i, DecidableRel (R i).Adj] (E : Finset (V × V))
+    (cover : ∀ x y : V, x ≠ y → (x,y) ∉ E → ∃ j, (R j).Adj x y)
+    {k b : ℕ} (hE : E.card < (b+1)*(b+1)) {i : Fin 3} {r : V}
+    (h : SparseSplit (R i) (component (R i) r) k) : OtherColourSplit R i r k b := by
+  classical
+  obtain ⟨S,T,W,hs⟩ := h
+  have splitWith (dec : DecidableRel (R i).Adj) : @IsSplit V _ (R i) dec (component (R i) r) k S T W := by
+    rw [Subsingleton.elim dec (‹∀ j, DecidableRel (R j).Adj› i)]
+    exact hs
+  refine ⟨S,T,W,splitWith _,?_⟩
+  intro hw
+  let σ := Equiv.swap (0 : Fin 3) i
+  have hzero : σ 0 = i := Equiv.swap_apply_left ..
+  have wcover (x) (hx : x ∈ W) (y) (hy : y ∈ W) (hne : x ≠ y) (hxy : (x,y) ∉ E) :
+      (R (σ 1)).Adj x y ∨ (R (σ 2)).Adj x y := by
+    obtain ⟨j,hj⟩ := cover x y hne hxy
+    obtain ⟨a,rfl⟩ := σ.surjective j
+    fin_cases a
+    · have ind := hs.2.2.2.2.2.2.1 x hx y hy
+      exact (ind (hzero ▸ (show (R (σ 0)).Adj x y from hj))).elim
+    · exact Or.inl hj
+    · exact Or.inr hj
+  obtain ⟨u,hu,h₁ | h₂⟩ := TwoColour.almost_spanning_of_few_missing (R (σ 1)) (R (σ 2))
+    W hw E hE wcover
+  · exact ⟨σ 1,fun eq => (by decide : (1 : Fin 3) ≠ 0) (σ.injective (eq.trans hzero.symm)),u,hu,by omega⟩
+  · exact ⟨σ 2,fun eq => (by decide : (2 : Fin 3) ≠ 0) (σ.injective (eq.trans hzero.symm)),u,hu,by omega⟩
+
+/-- A cycle-free host bounds the internal density of the cut colour in
+each large class. This inequality can be applied twice to force the third
+colour to dominate within the largest class in the tiny-class case. -/
+def InternalBound {V : Type*} [Fintype V] [DecidableEq V] (R : Fin 3 → SimpleGraph V)
+    (k d : ℕ) : Prop := by
+  classical
+  exact ∀ (i : Fin 3) (X Y : Finset V) (a b : ℕ), Disjoint X Y → exclusive R i X Y →
+    a+b = k → 0 < b → 2*a+b+d ≤ X.card → b+d ≤ Y.card → 2*d < Y.card →
+    ((R i).interedges X X).card ≤ (4*(a-1)+2*d)*X.card
 
 /-- The same three-colour regularity data as in the stability step of the reduction. -/
 def Joint {V : Type*} [Fintype V] [DecidableEq V] (c : Fin 3 → SimpleGraph V)
@@ -28,8 +74,9 @@ theorem cases_of_partition (γ d : ℝ) (hγ : 0 < γ) (hd : 0 < d) (hd₁ : d �
       (1/4 + γ) * P.parts.card ≤ (k : ℝ) →
       let R := palette c (fun j => (e j).val) η d
       (∃ i, cycleGraph (2*m) ⊑ c i) ∨
-      ((∃ i u, P.parts.card < (component (R i) u).card + k + 6*b) ∨ FourBlocks R b (b+b)) ∧
-        ¬OversizedCut R k b := by
+      ((∃ i u, P.parts.card < (component (R i) u).card + k + 6*b ∧
+        OtherColourSplit R i u k b) ∨ FourBlocks R b (b+b)) ∧
+        ¬OversizedCut R k b ∧ InternalBound R k b := by
   classical
   obtain ⟨δ,hδ,hδ₁,room⟩ := matching_room γ hγ
   obtain ⟨η₀,hη₀,hemb⟩ := OMA.solution d δ hd hδ hδ₁
@@ -60,13 +107,13 @@ theorem cases_of_partition (γ d : ℝ) (hγ : 0 < γ) (hd : 0 < d) (hd₁ : d �
     obtain ⟨i,he⟩ := palette_cover c hd₁ P hgood _ hpair (fun h => hE (mem_filter.mpr ⟨mem_univ _,h⟩))
     exact ⟨i,hne,he.2⟩
   have cycle_of_matching {i : Fin 3} (M : (R i).Subgraph) (hM : M.IsMatching)
-      (hn : M.verts.ncard = 2*k) (hconn : ∀ u ∈ M.verts, ∀ v ∈ M.verts, (R i).Reachable u v) :
+      (hn : 2*k ≤ M.verts.ncard) (hconn : ∀ u ∈ M.verts, ∀ v ∈ M.verts, (R i).Reachable u v) :
       ∃ i, cycleGraph (2*m) ⊑ c i := by
     let w := (4*m)/t
     have hKt : cut t ≤ K := Finset.le_sup (f := cut) (mem_range.mpr (by omega : t < B+1))
     have hw : cut t ≤ w := (Nat.le_div_iff_mul_le ht).mpr ((Nat.mul_le_mul hKt hB).trans (by omega))
     refine ⟨i,emb t _ _ w k (c i) p (R i) M (even_two_mul m) (by omega) (by omega) hw
-      (by simpa using hroom t k ht hB hk) ?_ ?_ ?_ hM hn.ge hconn⟩
+      (by simpa using hroom t k ht hB hk) ?_ ?_ ?_ hM hn hconn⟩
     · intro u v huv
       exact P.disjoint (e u).property (e v).property (pi.ne huv)
     · intro u
@@ -75,20 +122,32 @@ theorem cases_of_partition (γ d : ℝ) (hγ : 0 < γ) (hd : 0 < d) (hd₁ : d �
     · intro u v huv
       exact ⟨(huv.2.1 i).mono hη,huv.2.2⟩
   change (∃ i, cycleGraph (2*m) ⊑ c i) ∨
-    ((∃ i u, t < (component (R i) u).card + k + 6*b) ∨ FourBlocks R b (b+b)) ∧ ¬OversizedCut R k b
+    ((∃ i u, t < (component (R i) u).card + k + 6*b ∧
+        OtherColourSplit R i u k b) ∨ FourBlocks R b (b+b)) ∧ ¬OversizedCut R k b ∧ InternalBound R k b
   by_cases hugeCut : OversizedCut R k b
   · obtain ⟨i,M,hM,hn,hconn⟩ := matching_of_oversized_cut R exc cover hbk bound hugeCut
-    exact Or.inl (cycle_of_matching M hM hn hconn)
+    exact Or.inl (cycle_of_matching M hM hn.ge hconn)
+  by_cases intBound : InternalBound R k b
+  swap
+  · unfold InternalBound at intBound
+    push Not at intBound
+    obtain ⟨i,X,Y,a,c',hdis,hex,hk',hpos,hx,hy,hwide,edges⟩ := intBound
+    obtain ⟨M,hM,hn,hconn⟩ := matching_from_exclusive_density R exc i cover X Y hdis hex bound hpos hx hy hwide edges
+    exact Or.inl (cycle_of_matching M hM (hk' ▸ hn.ge) hconn)
   by_cases big : ∃ i u, t < (component (R i) u).card + k + 6*b
-  · exact Or.inr ⟨Or.inl big,hugeCut⟩
+  · obtain ⟨i,u,hu⟩ := big
+    rcases component_matching_or_split (R i) u k with hmch | hs
+    · obtain ⟨M,hM,hn,hconn⟩ := hmch
+      exact Or.inl (cycle_of_matching M hM hn hconn)
+    · exact Or.inr ⟨Or.inl ⟨i,u,hu,other_colour_split R exc cover bound hs⟩,hugeCut,intBound⟩
   have cap (i) (u : Fin t) : (component (R i) u).card + k + 5*b + b ≤ Fintype.card (Fin t) := by
     have h := not_lt.mp (fun hc => big ⟨i,u,hc⟩)
     simp only [Fintype.card_fin]
     omega
   rcases small_components_of_few_missing R exc cover hbk bound cap with hmch | hf
   · obtain ⟨i,M,hM,hn,hconn⟩ := hmch
-    exact Or.inl (cycle_of_matching M hM hn hconn)
-  · exact Or.inr ⟨Or.inr hf,hugeCut⟩
+    exact Or.inl (cycle_of_matching M hM hn.ge hconn)
+  · exact Or.inr ⟨Or.inr hf,hugeCut,intBound⟩
 
 
 /-- Every sufficiently large three-coloured K_(4m) has a bounded common
@@ -107,8 +166,9 @@ theorem three_colour_cases (γ ξ d : ℝ) (hξ : 0 < ξ) (hξγ : ξ ≤ γ)
       let b := ⌈ξ * t⌉₊
       let R := palette c (fun u => (e u).val) η d
       (∃ i, cycleGraph (2*m) ⊑ c i) ∨
-      ((∃ i u, t < (component (R i) u).card + k + 6*b) ∨ FourBlocks R b (b+b)) ∧
-        ¬OversizedCut R k b := by
+      ((∃ i u, t < (component (R i) u).card + k + 6*b ∧
+        OtherColourSplit R i u k b) ∨ FourBlocks R b (b+b)) ∧
+        ¬OversizedCut R k b ∧ InternalBound R k b := by
   classical
   have hγ := hξ.trans_le hξγ
   obtain ⟨η₀,hη₀,hcases⟩ := cases_of_partition γ d hγ hd hd₁

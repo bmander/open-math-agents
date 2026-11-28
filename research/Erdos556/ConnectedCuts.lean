@@ -50,12 +50,13 @@ theorem common_neighbor {V : Type*} [DecidableEq V] (G : SimpleGraph V) [Decidab
 
 /-- A one-sided form of the dense bipartite matching lemma. The matching
 has exactly k edges in one component of G. -/
-theorem connected_cut_matching {V : Type*} [Fintype V] [DecidableEq V]
+theorem connected_cut_matching_with_support {V : Type*} [Fintype V] [DecidableEq V]
     (G : SimpleGraph V) [DecidableRel G.Adj] (A B : Finset V) (hAB : Disjoint A B)
     {k d : ℕ} (hk : 0 < k) (hA : k ≤ A.card) (hB : k+d ≤ B.card) (hwide : 2*d < B.card)
     (hgood : ∀ x ∈ A, (B.filter fun y => ¬G.Adj x y).card ≤ d) :
     ∃ M : G.Subgraph, M.IsMatching ∧ M.verts.ncard = 2*k ∧
-      (∀ u ∈ M.verts, ∀ v ∈ M.verts, G.Reachable u v) := by
+      (∀ u ∈ M.verts, ∀ v ∈ M.verts, G.Reachable u v) ∧
+      M.verts ⊆ ↑(A ∪ B) ∧ ∃ x ∈ A, x ∈ M.verts := by
   classical
   obtain ⟨S,hSA,hSk⟩ := exists_subset_card_eq hA
   let N := fun x : S => B.filter (G.Adj x.val)
@@ -77,7 +78,7 @@ theorem connected_cut_matching {V : Type*} [Fintype V] [DecidableEq V]
     exact Finset.disjoint_left.mp hAB (hSA hx) (hb y)
   obtain ⟨M,hM,hm⟩ := Subgraph.IsMatching.exists_of_disjoint_sets_of_equiv hsep
     (Equiv.ofInjective f hfi) ha
-  refine ⟨M,hm,?_,?_⟩
+  refine ⟨M,hm,?_,?_,?_,?_⟩
   · rw [hM,Set.ncard_union_eq hsep,Set.ncard_range_of_injective hfi]
     simp [hSk, two_mul]
   · obtain ⟨r,hr⟩ := card_pos.mp (hSk.symm ▸ hk)
@@ -90,6 +91,23 @@ theorem connected_cut_matching {V : Type*} [Fintype V] [DecidableEq V]
       · exact toRoot v hs
       · exact (ha x).symm.reachable.trans (toRoot x.val x.property)
     exact fun u hu v hv => (inside u hu).trans (inside v hv).symm
+
+  · intro x hx
+    rw [hM] at hx
+    rcases hx with hs | ⟨u,rfl⟩
+    · exact mem_union_left B (hSA hs)
+    · exact mem_union_right A (hb u)
+  · obtain ⟨x,hx⟩ := card_pos.mp (hSk.symm ▸ hk)
+    exact ⟨x,hSA hx,hM ▸ Set.mem_union_left _ hx⟩
+
+theorem connected_cut_matching {V : Type*} [Fintype V] [DecidableEq V]
+    (G : SimpleGraph V) [DecidableRel G.Adj] (A B : Finset V) (hAB : Disjoint A B)
+    {k d : ℕ} (hk : 0 < k) (hA : k ≤ A.card) (hB : k+d ≤ B.card) (hwide : 2*d < B.card)
+    (hgood : ∀ x ∈ A, (B.filter fun y => ¬G.Adj x y).card ≤ d) :
+    ∃ M : G.Subgraph, M.IsMatching ∧ M.verts.ncard = 2*k ∧
+      (∀ u ∈ M.verts, ∀ v ∈ M.verts, G.Reachable u v) := by
+  obtain ⟨M,hm,hn,hc,_,_⟩ := connected_cut_matching_with_support G A B hAB hk hA hB hwide hgood
+  exact ⟨M,hm,hn,hc⟩
 
 /-- An exceptional set of ordered pairs bounds the sum of the missing
 degrees on any oriented cut on which all other pairs are edges. -/
@@ -548,5 +566,40 @@ theorem matching_of_oversized_cut {V : Type*} [Fintype V] [DecidableEq V]
   have hS : k ≤ S.card := many_good (R i) X Y (by omega) small
   exact ⟨i,connected_cut_matching (R i) S Y (hXY.mono_left (filter_subset ..)) (by omega) hS hY
     (by omega) (fun _ hx => (mem_filter.mp hx).2)⟩
+
+
+/-- Extend a matching inside one block using unused vertices and an exclusive
+cut to another block (GRSS, Subcase 1.2). The internal matching need not
+itself be connected. All the vertices reach a common anchor across the cut. -/
+theorem extend_internal_matching {V : Type*} [Fintype V] [DecidableEq V]
+    (G : SimpleGraph V) [DecidableRel G.Adj] (X Y : Finset V) (hXY : Disjoint X Y)
+    (M : G.Subgraph) (hM : M.IsMatching) (hin : M.verts ⊆ ↑X)
+    {a b d : ℕ} (hsize : M.verts.ncard = 2*a) (hb : 0 < b)
+    (hx : 2*a+b ≤ X.card) (hy : b+d ≤ Y.card) (hwide : 2*d < Y.card)
+    (rows : ∀ x ∈ X, (Y.filter fun y => ¬G.Adj x y).card ≤ d) :
+    ∃ N : G.Subgraph, M ≤ N ∧ N.IsMatching ∧ N.verts.ncard = 2*(a+b) ∧
+      (∀ u ∈ N.verts, ∀ v ∈ N.verts, G.Reachable u v) := by
+  classical
+  let A := X \ M.verts.toFinset
+  have sub : M.verts.toFinset ⊆ X := fun _ h => hin (Set.mem_toFinset.mp h)
+  have size : M.verts.toFinset.card = 2*a := M.verts.ncard_eq_toFinset_card'.symm.trans hsize
+  have remain : A.card + M.verts.toFinset.card = X.card := card_sdiff_add_card_eq_card sub
+  obtain ⟨J,hJ,hj,conn,supp,r,hr,hrJ⟩ := connected_cut_matching_with_support G A Y
+    (hXY.mono_left sdiff_subset) hb (by omega) hy hwide (fun x ha => rows x (mem_sdiff.mp ha).1)
+  have dis : Disjoint M.verts J.verts := by
+    apply Set.disjoint_left.mpr
+    intro x hm hj
+    rcases mem_union.mp (supp hj) with ha | hy
+    · exact (mem_sdiff.mp ha).2 (Set.mem_toFinset.mpr hm)
+    · exact Finset.disjoint_left.mp hXY (hin hm) hy
+  have hd : Disjoint M.support J.support := by rwa [hM.support_eq_verts,hJ.support_eq_verts]
+  refine ⟨M ⊔ J,le_sup_left,hM.sup hJ hd,?_,?_⟩
+  · rw [Subgraph.verts_sup,Set.ncard_union_eq dis,hsize,hj,Nat.mul_add]
+  · have inside (x : V) (hm : x ∈ (M ⊔ J).verts) : G.Reachable x r := by
+      rcases hm with h | h
+      · obtain ⟨y,_,hxy,hry⟩ := common_neighbor G Y hwide (rows x (hin h)) (rows r (mem_sdiff.mp hr).1)
+        exact hxy.reachable.trans hry.symm.reachable
+      · exact conn x h r hrJ
+    exact fun u hu v hv => (inside u hu).trans (inside v hv).symm
 
 end Erdos556.ConnectedCuts
