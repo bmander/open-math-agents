@@ -61,10 +61,18 @@ def Joint {V : Type*} [Fintype V] [DecidableEq V] (c : Fin 3 → SimpleGraph V)
     ∀ xy ∈ P.parts.offDiag, xy ∉ E → (∀ i, (c i).IsUniform η xy.1 xy.2) ∧
       ∃ i, (1/3 : ℚ) ≤ (c i).edgeDensity xy.1 xy.2
 
+/-- The global missing ordered pairs and the absence of a threshold matching
+on a partition returned in the cycle-free branch. -/
+def Evidence {I : Type*} [Fintype I] [DecidableEq I] (R : Fin 3 → SimpleGraph I) (k b : ℕ) : Prop :=
+  (∃ E : Finset (I × I), E.card < (b+1)*(b+1) ∧
+    ∀ u v, u ≠ v → (u,v) ∉ E → ∃ i, (R i).Adj u v) ∧
+  ∀ i (M : (R i).Subgraph), M.IsMatching → 2*k ≤ M.verts.ncard →
+    (∀ u ∈ M.verts, ∀ v ∈ M.verts, (R i).Reachable u v) → False
+
 /-- On an arbitrary bounded regular partition the large connected matching
 already gives a cycle in the host. The two remaining alternatives are a large
 monochromatic component and four blocks with the six exclusive cuts of the K₄ factorization. -/
-theorem cases_of_partition (γ d : ℝ) (hγ : 0 < γ) (hd : 0 < d) (hd₁ : d ≤ 1/3) :
+theorem cases_of_partition_with_evidence (γ d : ℝ) (hγ : 0 < γ) (hd : 0 < d) (hd₁ : d ≤ 1/3) :
     ∃ η₀ > (0 : ℝ), ∀ B : ℕ, ∀ᶠ m : ℕ in atTop,
     ∀ (c : Fin 3 → SimpleGraph (Fin (4*m))) [∀ i, DecidableRel (c i).Adj]
       (P : Finpartition (univ : Finset (Fin (4*m)))) (η : ℝ) (k b : ℕ)
@@ -76,7 +84,7 @@ theorem cases_of_partition (γ d : ℝ) (hγ : 0 < γ) (hd : 0 < d) (hd₁ : d �
       (∃ i, cycleGraph (2*m) ⊑ c i) ∨
       ((∃ i u, P.parts.card < (component (R i) u).card + k + 6*b ∧
         OtherColourSplit R i u k b) ∨ FourBlocks R b (b+b)) ∧
-        ¬OversizedCut R k b ∧ InternalBound R k b := by
+        ¬OversizedCut R k b ∧ InternalBound R k b ∧ Evidence R k b := by
   classical
   obtain ⟨δ,hδ,hδ₁,room⟩ := matching_room γ hγ
   obtain ⟨η₀,hη₀,hemb⟩ := OMA.solution d δ hd hδ hδ₁
@@ -123,7 +131,10 @@ theorem cases_of_partition (γ d : ℝ) (hγ : 0 < γ) (hd : 0 < d) (hd₁ : d �
       exact ⟨(huv.2.1 i).mono hη,huv.2.2⟩
   change (∃ i, cycleGraph (2*m) ⊑ c i) ∨
     ((∃ i u, t < (component (R i) u).card + k + 6*b ∧
-        OtherColourSplit R i u k b) ∨ FourBlocks R b (b+b)) ∧ ¬OversizedCut R k b ∧ InternalBound R k b
+        OtherColourSplit R i u k b) ∨ FourBlocks R b (b+b)) ∧ ¬OversizedCut R k b ∧ InternalBound R k b ∧ Evidence R k b
+  by_cases cyc : ∃ i, cycleGraph (2*m) ⊑ c i
+  · exact Or.inl cyc
+  have ev : Evidence R k b := ⟨⟨exc,bound,cover⟩,fun _ M hm hn con => cyc (cycle_of_matching M hm hn con)⟩
   by_cases hugeCut : OversizedCut R k b
   · obtain ⟨i,M,hM,hn,hconn⟩ := matching_of_oversized_cut R exc cover hbk bound hugeCut
     exact Or.inl (cycle_of_matching M hM hn.ge hconn)
@@ -139,7 +150,7 @@ theorem cases_of_partition (γ d : ℝ) (hγ : 0 < γ) (hd : 0 < d) (hd₁ : d �
     rcases component_matching_or_split (R i) u k with hmch | hs
     · obtain ⟨M,hM,hn,hconn⟩ := hmch
       exact Or.inl (cycle_of_matching M hM hn hconn)
-    · exact Or.inr ⟨Or.inl ⟨i,u,hu,other_colour_split R exc cover bound hs⟩,hugeCut,intBound⟩
+    · exact Or.inr ⟨Or.inl ⟨i,u,hu,other_colour_split R exc cover bound hs⟩,hugeCut,intBound,ev⟩
   have cap (i) (u : Fin t) : (component (R i) u).card + k + 5*b + b ≤ Fintype.card (Fin t) := by
     have h := not_lt.mp (fun hc => big ⟨i,u,hc⟩)
     simp only [Fintype.card_fin]
@@ -147,14 +158,14 @@ theorem cases_of_partition (γ d : ℝ) (hγ : 0 < γ) (hd : 0 < d) (hd₁ : d �
   rcases small_components_of_few_missing R exc cover hbk bound cap with hmch | hf
   · obtain ⟨i,M,hM,hn,hconn⟩ := hmch
     exact Or.inl (cycle_of_matching M hM hn.ge hconn)
-  · exact Or.inr ⟨Or.inr hf,hugeCut,intBound⟩
+  · exact Or.inr ⟨Or.inr hf,hugeCut,intBound,ev⟩
 
 
 /-- Every sufficiently large three-coloured K_(4m) has a bounded common
 regular partition on which the classification has just these two residual
 cases if there is no monochromatic C_(2m). The precision ξ and the
 matching surplus γ can be chosen arbitrarily small. -/
-theorem three_colour_cases (γ ξ d : ℝ) (hξ : 0 < ξ) (hξγ : ξ ≤ γ)
+theorem three_colour_cases_with_evidence (γ ξ d : ℝ) (hξ : 0 < ξ) (hξγ : ξ ≤ γ)
     (hd : 0 < d) (hd₁ : d ≤ 1/3) :
     ∃ η > (0 : ℝ), η ≤ ξ^2 ∧ ∀ L : ℕ, ∃ B : ℕ, ∀ᶠ m : ℕ in atTop,
     ∀ (c : Fin 3 → SimpleGraph (Fin (4*m))) [∀ i, DecidableRel (c i).Adj],
@@ -168,10 +179,10 @@ theorem three_colour_cases (γ ξ d : ℝ) (hξ : 0 < ξ) (hξγ : ξ ≤ γ)
       (∃ i, cycleGraph (2*m) ⊑ c i) ∨
       ((∃ i u, t < (component (R i) u).card + k + 6*b ∧
         OtherColourSplit R i u k b) ∨ FourBlocks R b (b+b)) ∧
-        ¬OversizedCut R k b ∧ InternalBound R k b := by
+        ¬OversizedCut R k b ∧ InternalBound R k b ∧ Evidence R k b := by
   classical
   have hγ := hξ.trans_le hξγ
-  obtain ⟨η₀,hη₀,hcases⟩ := cases_of_partition γ d hγ hd hd₁
+  obtain ⟨η₀,hη₀,hcases⟩ := cases_of_partition_with_evidence γ d hγ hd hd₁
   let ε := min 1 (min η₀ (ξ^2) / 2)
   have hε : 0 < ε := lt_min zero_lt_one (half_pos (lt_min hη₀ (sq_pos_of_pos hξ)))
   have hmin : 2*ε ≤ min η₀ (ξ^2) := by linarith [min_le_right (1:ℝ) (min η₀ (ξ^2)/2)]
@@ -205,5 +216,53 @@ theorem three_colour_cases (γ ξ d : ℝ) (hξ : 0 < ξ) (hξγ : ξ ≤ γ)
       _ ≤ (b:ℝ)^2 := by gcongr
       _ < _ := by nlinarith [Nat.cast_nonneg (α := ℝ) b]
   exact hcM c P (2*ε) k b e hp hhi (hmin.trans (min_le_left ..)) hj herr hbk hk
+
+theorem cases_of_partition (γ d : ℝ) (hγ : 0 < γ) (hd : 0 < d) (hd₁ : d ≤ 1/3) :
+    ∃ η₀ > (0 : ℝ), ∀ B : ℕ, ∀ᶠ m : ℕ in atTop,
+    ∀ (c : Fin 3 → SimpleGraph (Fin (4*m))) [∀ i, DecidableRel (c i).Adj]
+      (P : Finpartition (univ : Finset (Fin (4*m)))) (η : ℝ) (k b : ℕ)
+      (e : Fin P.parts.card ≃ P.parts),
+      P.IsEquipartition → P.parts.card ≤ B → η ≤ η₀ → Joint c P η →
+      (P.parts.offDiag.card : ℝ)*η < ((b : ℝ)+1)^2 → b < k →
+      (1/4 + γ) * P.parts.card ≤ (k : ℝ) →
+      let R := palette c (fun j => (e j).val) η d
+      (∃ i, cycleGraph (2*m) ⊑ c i) ∨
+      ((∃ i u, P.parts.card < (component (R i) u).card + k + 6*b ∧
+        OtherColourSplit R i u k b) ∨ FourBlocks R b (b+b)) ∧
+        ¬OversizedCut R k b ∧ InternalBound R k b := by
+  obtain ⟨η,hη,main⟩ := cases_of_partition_with_evidence γ d hγ hd hd₁
+  refine ⟨η,hη,fun B => ?_⟩
+  filter_upwards [main B] with m hm
+  intro c dec P ε k b e hp ht hε hJ herr hb hk
+  rcases hm c P ε k b e hp ht hε hJ herr hb hk with cycle | ⟨cases,cut,inside,_⟩
+  · exact Or.inl cycle
+  · exact Or.inr ⟨cases,cut,inside⟩
+
+theorem three_colour_cases (γ ξ d : ℝ) (hξ : 0 < ξ) (hξγ : ξ ≤ γ)
+    (hd : 0 < d) (hd₁ : d ≤ 1/3) :
+    ∃ η > (0 : ℝ), η ≤ ξ^2 ∧ ∀ L : ℕ, ∃ B : ℕ, ∀ᶠ m : ℕ in atTop,
+    ∀ (c : Fin 3 → SimpleGraph (Fin (4*m))) [∀ i, DecidableRel (c i).Adj],
+      (⊤ : SimpleGraph (Fin (4*m))).IsEdgeColouring c →
+      ∃ (P : Finpartition (univ : Finset (Fin (4*m)))) (e : Fin P.parts.card ≃ P.parts),
+      P.IsEquipartition ∧ L ≤ P.parts.card ∧ P.parts.card ≤ B ∧ Joint c P η ∧
+      let t := P.parts.card
+      let k := ⌈(1/4 + γ) * t⌉₊
+      let b := ⌈ξ * t⌉₊
+      let R := palette c (fun u => (e u).val) η d
+      (∃ i, cycleGraph (2*m) ⊑ c i) ∨
+      ((∃ i u, t < (component (R i) u).card + k + 6*b ∧
+        OtherColourSplit R i u k b) ∨ FourBlocks R b (b+b)) ∧
+        ¬OversizedCut R k b ∧ InternalBound R k b := by
+  obtain ⟨η,pos,prec,main⟩ := three_colour_cases_with_evidence γ ξ d hξ hξγ hd hd₁
+  refine ⟨η,pos,prec,fun L => ?_⟩
+  obtain ⟨B,hB⟩ := main L
+  refine ⟨B,?_⟩
+  filter_upwards [hB] with m hm
+  intro c dec hc
+  obtain ⟨P,e,hp,lo,hi,hJ,rest⟩ := hm c hc
+  refine ⟨P,e,hp,lo,hi,hJ,?_⟩
+  rcases rest with cycle | ⟨cases,cut,inside,_⟩
+  · exact Or.inl cycle
+  · exact Or.inr ⟨cases,cut,inside⟩
 
 end Erdos556.ReducedCases
